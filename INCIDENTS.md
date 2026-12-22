@@ -29,3 +29,17 @@ After the fix it passes.
     actual: 0
 
 After the fix it passes.
+
+## 3. Leads list takes several seconds to load
+
+**How I found it:** In `server/app.js`, the `GET /api/leads` route fetched the list and then ran two more queries for every lead inside a `.map()`: one for the owner's name and one for the notes count. The README says every query to the production database is a network round trip of about 10 ms.
+
+**Cause:** This is an N+1 query problem. With 400 leads that is about 801 queries, which at 10 ms each is roughly 8 seconds (an estimate based on the README figure, not a measurement). A local database answers each query in microseconds, so it looked fast on a laptop.
+
+**Fix:** The route now runs one query that joins the owner's name and counts the notes, returning the same fields as before. I added an index on `notes(lead_id)` (migration `005`) so the notes count stays fast as notes grow.
+
+**Test:** `test/list-performance.test.js` counts the queries the route runs for 50 leads. I counted queries instead of measuring time because a timing test would be flaky. Before the fix it failed:
+
+    expected at most 2 queries, got 102
+
+After the fix it passes.
