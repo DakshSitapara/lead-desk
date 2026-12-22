@@ -76,4 +76,4 @@ Add a new numbered file to `server/migrations/`. The runner records each applied
 - The database is a hosted SQLite service. Every query is a network round trip of about 10 ms.
 - A scheduler calls `POST /api/internal/digest` every day at 9:00 AM IST.
 - The enquiry form is embedded on several client websites. Mobile users on slow connections often tap Send more than once.
-- Migrations `001` to `003` have all been applied in production.
+- Migrations `001` to `003` are the production baseline. Run `npm run migrate` during deployment to apply newer migrations before serving code that depends on them.

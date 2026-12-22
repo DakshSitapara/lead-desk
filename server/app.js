@@ -45,17 +45,35 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     }
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
 
-    await mailer.send({
-      to: email,
-      subject: 'Thanks for your enquiry',
-      body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
-    });
-
+    // Save first: the unique index lets only one request per submission through,
+    // even when the requests reach different copies of the API.
+    const submissionId = typeof submission_id === 'string' && submission_id ? submission_id : null;
     const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
+      .prepare(
+        `INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (submission_id) DO NOTHING`,
+      )
+      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submissionId);
 
-    res.status(201).json({ id: Number(result.lastInsertRowid) });
+    if (result.changes === 0) {
+      const { id } = db.prepare('SELECT id FROM leads WHERE submission_id = ?').get(submissionId);
+      // Already saved by an earlier tap: answer success without a second lead or email.
+      return res.status(200).json({ id });
+    }
+
+    const id = Number(result.lastInsertRowid);
+    try {
+      await mailer.send({
+        to: email.trim(),
+        subject: 'Thanks for your enquiry',
+        body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+      });
+    } catch (err) {
+      // The lead is already saved, so do not tell the visitor that the enquiry failed.
+      console.error(`Thank-you email failed for lead ${id}:`, err);
+    }
+
+    res.status(201).json({ id });
   });
 
   app.get('/api/stats', (req, res) => {

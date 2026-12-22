@@ -52,7 +52,7 @@ After the fix it passes.
 
 **Fix:** Managers are now limited to their own team in `leadScope`. A small `findLead` helper in `server/app.js` applies the same scope to the detail and add-note routes, so the access rules live in one place. A lead outside the user's scope returns 404, the same as a lead that doesn't exist, so the response doesn't reveal that it exists.
 
-**Test:** `test/access.test.js` signs in as a sales manager and a sales member and checks the list, the detail page and the add-note route for a sales lead and an accounts lead. Before the fix it failed because the manager's list included the accounts lead. After the fix it passes.
+**Test:** `test/access.test.js` checks that sales and accounts managers see only their own team's leads, that members cannot reach another team's lead, and that admins can see both teams. It also checks detail and add-note access. Before the fix it failed because the manager's list included the accounts lead. After the fix it passes.
 
 **Not changed:** Sign-in is just the `x-user-id` header, so anyone can pretend to be any user. These access rules are only as strong as that, and a real login would be needed.
 
@@ -73,3 +73,16 @@ After the fix it passes.
 
 **Deploy note:** Run `npm run migrate` on the production database when releasing.
 
+## 6. Duplicate thank-you emails and duplicate leads
+
+**How I found it:** The README says mobile users on slow connections often tap Send more than once. The form already creates one `submission_id` per submission and sends it with every tap, but in `server/app.js` the id was only stored and never checked. The route also awaited the email before saving the lead.
+
+**Cause:** Nothing rejected a repeat. Because the email was sent before the insert, two quick taps both passed before either lead was saved, so each tap sent an email and created a lead. The Send button also stayed enabled while the request was running. Lambda runs several copies of the API, so a check in memory would not catch taps that reach different copies.
+
+**Fix:** The database now enforces uniqueness: a unique index on `leads.submission_id` (migration `007`), which works across every copy. The route saves the lead first with `ON CONFLICT DO NOTHING` and sends the email only if a new row was inserted. A repeat gets a 200 with the original lead's id, so the visitor still sees success. The migration clears `submission_id` on existing duplicate rows (keeping the earliest) so the index can be created without deleting any lead. The form disables its button while sending as a usability improvement; the database index is the actual protection because clients can retry or bypass the form. If the email fails, the lead is kept and the error is logged, so a visitor never loses an enquiry because of the email service.
+
+**Test:** `test/duplicates.test.js` sends three identical submissions at once through two copies of the API on one database, and checks for one lead, one email and the same id in every response. A second test applies the migration to a database that already has duplicates. Before the fix they failed (three leads instead of one; the second insert was not rejected). After the fix they pass.
+
+**Not changed:** Existing duplicate leads are kept and need to be reviewed by hand, because they may have notes. A form that sends no `submission_id` is not protected.
+
+**Deploy note:** Run `npm run migrate` before the new code serves traffic, because the insert needs the unique index.
