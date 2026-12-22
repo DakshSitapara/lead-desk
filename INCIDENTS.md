@@ -43,3 +43,15 @@ After the fix it passes.
     expected at most 2 queries, got 102
 
 After the fix it passes.
+
+## 4. Sales manager can see Accounts leads
+
+**How I found it:** `leadScope` in `server/lib/access.js` decides which leads a user can see. Its comment says managers see "every lead in their team", but the code gave managers the same `1 = 1` filter as admins, so there was no team filter. While checking where else leads are read, I found that the lead detail and add-note routes in `server/app.js` did not use `leadScope` at all.
+
+**Cause:** Managers were not filtered by team. Separately, `GET /api/leads/:id` and `POST /api/leads/:id/notes` looked a lead up by id only, so any signed-in user could read or add notes to any lead, including other teams' leads, by typing its id.
+
+**Fix:** Managers are now limited to their own team in `leadScope`. A small `findLead` helper in `server/app.js` applies the same scope to the detail and add-note routes, so the access rules live in one place. A lead outside the user's scope returns 404, the same as a lead that doesn't exist, so the response doesn't reveal that it exists.
+
+**Test:** `test/access.test.js` signs in as a sales manager and a sales member and checks the list, the detail page and the add-note route for a sales lead and an accounts lead. Before the fix it failed because the manager's list included the accounts lead. After the fix it passes.
+
+**Not changed:** Sign-in is just the `x-user-id` header, so anyone can pretend to be any user. These access rules are only as strong as that, and a real login would be needed.
