@@ -55,3 +55,21 @@ After the fix it passes.
 **Test:** `test/access.test.js` signs in as a sales manager and a sales member and checks the list, the detail page and the add-note route for a sales lead and an accounts lead. Before the fix it failed because the manager's list included the accounts lead. After the fix it passes.
 
 **Not changed:** Sign-in is just the `x-user-id` header, so anyone can pretend to be any user. These access rules are only as strong as that, and a real login would be needed.
+
+## 5. Notes empty after the latest migration
+
+**How I found it:** The lead detail route reads `notes.content`, which was added by migration `003`. I read `003` and saw it copies `body` into `content` with `WHERE content IS NOT NULL`. The column was only just added, so every value in it is NULL.
+
+**Cause:** The condition matched no rows, so the copy did nothing. Every note written before the migration has its text in `body` and nothing in `content`, and the app reads `content`. The data is not lost.
+
+**Fix:** The README says a migration that has run in production must not be edited, so I left `003` as it is and added migration `006`, which copies `body` into `content` where `content` is still NULL. Notes created after `003` already have `content` and are left alone. I also updated `server/seed.js`, which wrote only `body`, so seeded notes would have shown up empty too.
+
+**Test:** `test/notes-migration.test.js` builds a database with only the early migrations, adds a note, applies the pending migrations and checks the note's `content`. Before the fix it failed:
+
+    expected: 'Called back'
+    actual: null
+
+After the fix it passes.
+
+**Deploy note:** Run `npm run migrate` on the production database when releasing.
+

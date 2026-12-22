@@ -1,3 +1,6 @@
+import { readdirSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb, migrate } from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { createMailer } from '../server/lib/mailer.js';
@@ -31,4 +34,16 @@ export function addUser(db, { id, role, team }) {
     role,
     team,
   );
+}
+
+// An in-memory database with only the migrations numbered below `next` applied.
+export function openDbAt(ctx, next) {
+  const dir = mkdtempSync(join(tmpdir(), 'lead-desk-'));
+  ctx.after(() => rmSync(dir, { recursive: true }));
+  for (const file of readdirSync('server/migrations').filter((f) => f < next)) {
+    copyFileSync(join('server/migrations', file), join(dir, file));
+  }
+  const db = openDb();
+  migrate(db, dir);
+  return db;
 }
