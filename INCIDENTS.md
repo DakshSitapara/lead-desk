@@ -14,3 +14,18 @@
     expected: [ 'just after midnight', 'late night' ]
 
 After the fix it passes.
+
+## 2. "Leads today" counter drops back to zero
+
+**How I found it:** In `server/app.js` the counter was a variable (`leadsToday`) inside `createApp`, increased by the lead form and read by `/api/stats`. The README says production runs several copies of the API on Lambda, that requests go to any of them, and that idle copies are frozen and later shut down. A laptop runs a single long-lived process, which is why it never failed there.
+
+**Cause:** The count lived in each copy's memory. A dashboard request that reached a different or newly started copy saw that copy's own count, often zero. When a copy was shut down, its count was lost.
+
+**Fix:** `/api/stats` now counts the leads in the database created since midnight IST, so every copy gives the same answer. I added a small `server/lib/time.js` for the IST date, and an index on `leads.created_at` (migration `004`) so the count stays fast. I removed the in-memory counter.
+
+**Test:** `test/stats.test.js` starts two copies of the API on one database, with `TZ=UTC` to behave like Lambda. It checks that both report only the leads created today in IST. Before the fix it failed:
+
+    expected: 2
+    actual: 0
+
+After the fix it passes.
